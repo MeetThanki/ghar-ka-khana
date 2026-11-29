@@ -310,6 +310,20 @@ select.input {
 .member .grid .input { height: 44px; font-size: 15px; }
 .member .grid .full { grid-column: 1 / -1; }
 
+/* ---------- add to home screen ---------- */
+.install {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 20px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); padding: 14px 10px 14px 14px;
+}
+.install-ic { width: 44px; height: 44px; border-radius: 11px; flex: none; }
+.install-actions { flex-basis: 100%; display: flex; gap: 8px; }
+.install-actions .btn { height: 44px; font-size: 15px; padding: 0 16px; }
+.install-actions .btn-primary { flex: 1; }
+.btn-quiet { color: var(--text2); font-weight: 500; }
+.ms.inline { font-size: 18px; vertical-align: -4px; color: var(--accent-ink); }
+.install-steps li { font-family: Inter, var(--hi), sans-serif; font-size: 15px; }
+.install-steps b { font-weight: 600; }
+
 /* ---------- sign in ---------- */
 .signin { min-height: calc(100dvh - var(--safe-t) - 20px); display: flex; flex-direction: column; padding-bottom: calc(24px + var(--safe-b)); }
 .signin .hero { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; }

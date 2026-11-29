@@ -33,6 +33,84 @@ function toast(msg, iconName = 'check_circle') {
   toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
 }
 
+/* ================= add to home screen ================= */
+const UA = navigator.userAgent;
+const IS_IOS = /iphone|ipad|ipod/i.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const IS_ANDROID = /android/i.test(UA);
+const IS_IOS_CHROME = IS_IOS && /CriOS/i.test(UA);
+const INSTALL_SNOOZE_KEY = 'gkk-install-snooze';
+let installPromptEvent = null;
+
+const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+
+// 'prompt' = Android/Chrome one-tap install, 'ios' = show Share steps, 'android' = browser-menu steps, null = nothing to show
+function installMode() {
+  if (isStandalone()) return null;
+  if (installPromptEvent) return 'prompt';
+  if (IS_IOS) return 'ios';
+  if (IS_ANDROID) return 'android';
+  return null;
+}
+const installSnoozed = () => Date.now() < (+localStorage.getItem(INSTALL_SNOOZE_KEY) || 0);
+
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  installPromptEvent = e;
+  if (['plan', 'settings'].includes(parseRoute().name)) render();
+});
+window.addEventListener('appinstalled', () => {
+  installPromptEvent = null;
+  toast('Added to your home screen');
+  render();
+});
+
+function installCardHtml() {
+  const mode = installMode();
+  if (!mode || installSnoozed()) return '';
+  return `
+    <div class="install">
+      <img class="install-ic" src="icons/icon-192.png" alt="" width="44" height="44">
+      <div class="grow">
+        <div class="row-title">Add to Home Screen</div>
+        <div class="row-sub">Open Ghar Ka Khana like an app, in one tap.</div>
+      </div>
+      <button class="icon-btn" data-act="install-snooze" aria-label="Not now">${ic('close')}</button>
+      <div class="install-actions">
+        ${mode === 'prompt'
+          ? `<button class="btn btn-primary" data-act="install">${ic('add_to_home_screen')}Install</button>`
+          : `<button class="btn btn-primary" data-act="install-how">${ic(mode === 'ios' ? 'ios_share' : 'add_to_home_screen')}Show me how</button>`}
+        <button class="btn btn-quiet" data-act="install-snooze">Not now</button>
+      </div>
+    </div>`;
+}
+
+function openInstallSheet() {
+  const mode = installMode() || (IS_IOS ? 'ios' : 'android');
+  const steps = mode === 'ios'
+    ? [
+      IS_IOS_CHROME
+        ? `Tap the <b>Share</b> button ${ic('ios_share', 'inline')} at the top right, next to the address bar.`
+        : `Tap the <b>Share</b> button ${ic('ios_share', 'inline')} in Safari's bottom bar.`,
+      `Scroll down and tap <b>Add to Home Screen</b> ${ic('add_box', 'inline')}.`,
+      'Tap <b>Add</b> at the top right. Ghar Ka Khana now opens from your home screen.',
+    ]
+    : [
+      `Tap the <b>menu</b> ${ic('more_vert', 'inline')} at the top right of Chrome.`,
+      `Tap <b>Add to Home screen</b> or <b>Install app</b> ${ic('add_to_home_screen', 'inline')}.`,
+      'Tap <b>Install</b>. Ghar Ka Khana now opens from your home screen.',
+    ];
+  openSheet(`
+    <div class="sheet-body">
+      <div class="grab"></div>
+      <h2>Add to Home Screen</h2>
+      <p class="muted" style="margin:6px 0 4px">It opens full screen like an app.${IS_IOS ? ' On iPhone, sign in once more inside the app after adding it.' : ''}</p>
+      <ol class="steps-ol install-steps">${steps.map(t => `<li><span>${t}</span></li>`).join('')}</ol>
+      ${mode === 'ios' ? `<div class="hint">${ic('info')}<span>On iPhone this only works in Safari or Chrome. If you opened the link from WhatsApp, tap ${ic('more_horiz', 'inline')} and choose Open in Safari first.</span></div>` : ''}
+      <div style="height:8px"></div>
+    </div>
+    <div class="sheet-foot"><button class="btn btn-primary" style="flex:1" data-act="close-sheet">Got it</button></div>`);
+}
+
 /* ================= draft (this phone's current plan) ================= */
 const DRAFT_KEY = 'gkk-draft-v1';
 const dayKey = (d = new Date()) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
@@ -191,6 +269,7 @@ function viewSignIn() {
   const denied = store.error === 'not-allowed';
   view.innerHTML = `
     <div class="signin">
+      ${denied ? '' : installCardHtml()}
       <div class="hero">
         <div class="logo">${ic('soup_kitchen')}</div>
         <h1>Ghar Ka Khana</h1>
@@ -217,6 +296,7 @@ function viewPlan() {
   const me = currentMember();
 
   view.innerHTML = `
+    ${installCardHtml()}
     <header class="top">
       <div><div class="eyebrow">${greeting()}${me?.en ? `, ${esc(me.en)}` : ''}</div><h1>${title}</h1></div>
       ${avatarHtml()}
@@ -674,6 +754,7 @@ function viewSettings() {
       <div class="row">${ic(local ? 'smartphone' : 'cloud_done')}
         <div class="grow"><div class="row-title">${local ? 'Saved on this phone' : 'Shared menu'}</div>
           <div class="row-sub">${local ? 'Turn on sharing with Firebase (see README).' : `Signed in as ${esc(store.user?.email || '')}`}</div></div></div>
+      ${!isStandalone() ? `<button class="row" style="width:100%;text-align:left" data-act="${installPromptEvent ? 'install' : 'install-how'}">${ic('add_to_home_screen')}<span class="grow row-title">Add to Home Screen</span>${ic('chevron_right')}</button>` : ''}
       <button class="row" style="width:100%;text-align:left" data-act="reset-menu">${ic('restart_alt')}<span class="grow row-title">Reset menu to starter list</span></button>
     </div>
 
@@ -776,6 +857,18 @@ document.addEventListener('click', async e => {
       form = null; formKey = '';
       toast('Dish deleted');
       go('#/menu');
+      break;
+
+    // add to home screen
+    case 'install':
+      if (!installPromptEvent) { openInstallSheet(); break; }
+      installPromptEvent.prompt();
+      installPromptEvent.userChoice.finally(() => { installPromptEvent = null; render(); });
+      break;
+    case 'install-how': openInstallSheet(); break;
+    case 'install-snooze':
+      localStorage.setItem(INSTALL_SNOOZE_KEY, String(Date.now() + 7 * 24 * 60 * 60 * 1000));
+      document.querySelector('.install')?.remove();
       break;
 
     // settings
