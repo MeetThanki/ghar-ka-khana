@@ -310,6 +310,12 @@ select.input {
 .member .grid .input { height: 44px; font-size: 15px; }
 .member .grid .full { grid-column: 1 / -1; }
 
+/* ---------- sent note ---------- */
+.sent-note { text-decoration: none; display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 14px; border-radius: var(--r-ctl); background: #EAF5EE; color: var(--veg); font-size: 14px; font-weight: 500; }
+.sent-note .ms { font-size: 18px; }
+
+.order-hero { display: flex; align-items: center; gap: 12px; margin: 4px 0 16px; }
+
 /* ---------- add to home screen ---------- */
 .install {
   display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 20px;

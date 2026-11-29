@@ -11,3 +11,7 @@ export const firebaseConfig = {
   messagingSenderId: '188361032931',
   appId: '1:188361032931:web:2cafb185be14835259b1d6',
 };
+
+// Cloudflare Worker that sends "order sent" notifications and the daily reminders (worker/ folder).
+// Empty = feature off.
+export const notifyUrl = '';

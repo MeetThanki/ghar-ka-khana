@@ -1,0 +1,13 @@
+name = "ghar-ka-khana"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+
+[triggers]
+# 9:00 pm and 2:00 pm India time (UTC+5:30). Sunday is skipped in the code.
+crons = ["30 15 * * *", "30 8 * * *"]
+
+[vars]
+PROJECT_ID = "gkk-meals-mt"
+VAPID_PUBLIC_KEY = "BI2nAn_XRdU7bq9obvol4SOqP74n3s6QMmaJMtZ-VmJp8CbDDvSprSE2q4oed7SuffBahAu6rdmaeq8e-trKXLs"
+VAPID_SUBJECT = "https://meetthanki.github.io/ghar-ka-khana/"
+ALLOWED_ORIGINS = "https://meetthanki.github.io,http://localhost:8000"

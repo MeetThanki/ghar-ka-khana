@@ -1,0 +1,7 @@
+{
+  "name": "ghar-ka-khana-worker",
+  "private": true,
+  "type": "module",
+  "scripts": { "deploy": "wrangler deploy", "test": "node test/crypto.test.mjs" },
+  "devDependencies": { "wrangler": "^4.0.0" }
+}

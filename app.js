@@ -1,5 +1,6 @@
-import { CATEGORIES, newDishId } from './data.js?v=202611292054';
-import { store } from './store.js?v=202611292054';
+import { CATEGORIES, newDishId } from './data.js?v=202611292104';
+import { notifyUrl } from './firebase-config.js?v=202611292104';
+import { store } from './store.js?v=202611292104';
 
 /* ================= helpers ================= */
 const view = document.getElementById('view');
@@ -301,6 +302,47 @@ function waUrl(text) {
 }
 const previewHtml = text => esc(text).replace(/\*([^*\n]+)\*/g, '<b>$1</b>');
 
+/* ================= sent orders ================= */
+let cachedIdToken = null; // fetched when Review opens, so the Send tap can notify without waiting
+
+function buildOrder() {
+  const meals = slotMeals(draft.slot).filter(m => validSel(m).length);
+  return {
+    date: dayKey(targetDate()),
+    day: draft.day,
+    by: currentMember()?.en || (store.user?.displayName || '').split(' ')[0] || '',
+    people: draft.people,
+    note: draft.note.trim(),
+    message: buildMessage(),
+    groups: meals.map(meal => ({
+      meal,
+      items: validSel(meal).map(id => { const d = dishById(id); return { id: d.id, en: d.en, hi: hiName(d) }; }),
+    })),
+  };
+}
+
+// Tell the Worker so the other brother gets a notification. keepalive lets it finish while WhatsApp opens.
+function notifyOthers(slot, order) {
+  if (!notifyUrl || store.mode !== 'cloud' || !cachedIdToken) return;
+  fetch(`${notifyUrl}/order-sent`, {
+    method: 'POST',
+    keepalive: true,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cachedIdToken}` },
+    body: JSON.stringify({ slot, order }),
+  }).catch(() => {});
+}
+
+function dayLabel(key) {
+  const today = new Date();
+  const tomorrow = new Date(); tomorrow.setDate(today.getDate() + 1);
+  const yesterday = new Date(); yesterday.setDate(today.getDate() - 1);
+  if (key === dayKey(today)) return 'Today';
+  if (key === dayKey(tomorrow)) return 'Tomorrow';
+  if (key === dayKey(yesterday)) return 'Yesterday';
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
 /* ================= routing ================= */
 const ui = { q: '', cat: {}, menuMeal: 'lunch', menuQ: '', routeKey: '' };
 let form = null;
@@ -322,6 +364,14 @@ function render() {
   ui.routeKey = key;
   if (!sameRoute) closeSheet();
 
+  if (r.name === 'plan' && r.params.get('slot')) {
+    draft.slot = r.params.get('slot') === 'dinner' ? 'dinner' : 'morning';
+    draft.day = r.params.get('day') === 'tomorrow' ? 'tomorrow' : 'today';
+    saveDraft();
+    history.replaceState(null, '', '#/plan');
+    ui.routeKey = location.hash;
+  }
+
   let showTabs = true;
   view.className = '';
 
@@ -338,6 +388,7 @@ function render() {
     switch (r.name) {
       case 'review': viewReview(); showTabs = false; view.className = 'no-tabs'; break;
       case 'menu': viewMenu(); break;
+      case 'order': viewOrder(r); view.className = 'no-bar'; break;
       case 'dish': viewDishForm(r); showTabs = false; view.className = 'no-bar'; break;
       case 'settings': viewSettings(); view.className = 'no-bar'; break;
       default: viewPlan();
@@ -345,7 +396,7 @@ function render() {
   }
 
   tabs.classList.toggle('hidden', !showTabs);
-  const tab = { review: 'plan', dish: 'menu' }[r.name] || r.name;
+  const tab = { review: 'plan', order: 'plan', dish: 'menu' }[r.name] || r.name;
   tabs.querySelectorAll('a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
   window.scrollTo(0, sameRoute ? scrollY : 0);
 }
@@ -393,6 +444,8 @@ function viewPlan() {
       <button class="${!isMorning ? 'on' : ''}" data-act="slot" data-v="dinner" role="tab" aria-selected="${!isMorning}">${ic('bedtime')}Dinner</button>
     </div>
 
+    ${sentNoteHtml()}
+
     <div class="card" style="margin-top:12px">
       <div class="row">
         ${ic('event')}<span class="grow row-title">When</span>
@@ -430,6 +483,13 @@ function viewPlan() {
 
   renderSections();
   renderSummary();
+}
+
+function sentNoteHtml() {
+  const sent = store.lastSent?.[draft.slot];
+  if (!sent || sent.date !== dayKey(targetDate())) return '';
+  const time = sent.at ? new Date(sent.at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) : '';
+  return `<a class="sent-note" href="#/order/${draft.slot}">${ic('check_circle', 'fill')}<span class="grow">Sent to the cook${sent.by ? ` by ${esc(sent.by)}` : ''}${time ? ` at ${esc(time)}` : ''}</span>${ic('chevron_right')}</a>`;
 }
 
 function renderSections() {
@@ -503,6 +563,7 @@ function viewReview() {
   const when = `${draft.day === 'today' ? 'Today' : 'Tomorrow'}, ${d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}`;
   const msg = buildMessage();
   const time = new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+  store.idToken().then(t => { cachedIdToken = t; }).catch(() => {});
 
   const groups = meals.map(meal => `
     <div class="row group-h">${ic(MEAL_ICON[meal])}<span class="k">${MEAL_LABEL[meal]}</span><a class="link" href="#/plan">Edit</a></div>
@@ -555,6 +616,53 @@ async function copyText(text) {
   const ok = document.execCommand('copy');
   ta.remove();
   return ok;
+}
+
+/* ================= order sent (opened from a notification) ================= */
+function viewOrder(r) {
+  const slot = r.id === 'dinner' ? 'dinner' : 'morning';
+  const o = store.lastSent?.[slot];
+  const nav = `
+    <div class="nav">
+      <div class="side"><a class="nav-btn" href="#/plan" aria-label="Back">${ic('chevron_left')}</a></div>
+      <h2>Order sent</h2>
+      <div class="side end"></div>
+    </div>`;
+  if (!o || !o.groups) {
+    view.innerHTML = `${nav}<div class="card"><div class="empty">${ic('receipt_long')}<div class="t">No order yet</div>
+      <p>When one of you sends the ${slot === 'morning' ? 'breakfast &amp; lunch' : 'dinner'} order, it shows here.</p>
+      <a class="btn btn-primary" href="#/plan">Plan a meal</a></div></div>`;
+    return;
+  }
+  const when = dayLabel(o.date);
+  const time = o.at ? new Date(o.at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) : '';
+  const sentDay = o.at ? dayLabel(dayKey(new Date(o.at))) : '';
+  view.innerHTML = `
+    ${nav}
+    <div class="order-hero">
+      <span class="avatar lg">${esc((o.by || '?')[0].toUpperCase())}</span>
+      <div class="grow">
+        <div class="row-title">${esc(o.by || 'Someone')} sent ${slot === 'morning' ? 'breakfast &amp; lunch' : 'dinner'}</div>
+        <div class="row-sub">${esc(sentDay)}${time ? `, ${esc(time)}` : ''}</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row kv">${ic('event')}<span class="k">For</span><span class="v">${esc(when)}</span></div>
+      <div class="row kv">${ic('group')}<span class="k">People</span><span class="v">${esc(o.people)}</span></div>
+      ${o.groups.map(g => `
+        <div class="row group-h">${ic(MEAL_ICON[g.meal] || 'restaurant')}<span class="k">${MEAL_LABEL[g.meal] || ''}</span></div>
+        <div class="rows">
+          ${g.items.map((it, i) => `<div class="rline"><span class="n">${i + 1}</span><span class="dot"></span><span class="grow">${esc(it.en)}</span><span class="hiname">${esc(it.hi)}</span></div>`).join('')}
+        </div>`).join('')}
+      ${o.note ? `<div class="row kv">${ic('edit_note')}<span class="k">Note</span><span class="v hi">${esc(o.note)}</span></div>` : ''}
+    </div>
+
+    <div class="label"><span class="l">Message sent to the cook</span><span class="r">In Hindi</span></div>
+    <div class="chat"><div class="bubble">${previewHtml(o.message || '')}${time ? `<span class="time">${esc(time)}</span>` : ''}</div></div>
+
+    <button class="btn btn-ghost btn-block" style="margin-top:20px" data-act="reorder" data-slot="${slot}">${ic('edit')}Change this order</button>
+    <p class="small muted" style="text-align:center;margin-top:10px">Loads it into Plan so you can edit and send again.</p>`;
 }
 
 /* ================= menu ================= */
@@ -892,7 +1000,28 @@ document.addEventListener('click', async e => {
       render();
       break;
     }
-    case 'sent': toast('Opening WhatsApp…'); break;
+    case 'sent': {
+      const order = buildOrder();
+      notifyOthers(draft.slot, order);
+      store.recordSent(draft.slot, order);
+      toast('Opening WhatsApp…');
+      break;
+    }
+    case 'reorder': {
+      const o = store.lastSent?.[el.dataset.slot];
+      if (!o) break;
+      draft.slot = el.dataset.slot;
+      const lbl = dayLabel(o.date);
+      if (lbl === 'Today' || lbl === 'Tomorrow') draft.day = lbl.toLowerCase();
+      slotMeals(draft.slot).forEach(m => { draft.sel[m] = []; });
+      (o.groups || []).forEach(g => { draft.sel[g.meal] = g.items.map(i => i.id).filter(dishById); });
+      draft.people = o.people || draft.people;
+      draft.note = o.note || '';
+      saveDraft();
+      go('#/plan');
+      toast('Loaded into Plan');
+      break;
+    }
     case 'copy': if (await copyText(buildMessage())) toast('Message copied'); break;
 
     // sheet

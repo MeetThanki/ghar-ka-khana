@@ -37,6 +37,7 @@ export function startCloud(config, { onAuth, onData, onError }) {
       }
     },
     signOut: () => signOut(auth),
+    idToken: () => (auth.currentUser ? auth.currentUser.getIdToken() : Promise.resolve(null)),
     write: patch => setDoc(ref, { ...patch, updatedAt: serverTimestamp() }, { merge: true }),
     // Notification addresses, one per phone, in kitchen/push (same access rules as the menu).
     savePush: (deviceId, data) => setDoc(doc(db, 'kitchen', 'push'), { [deviceId]: data ?? deleteField() }, { merge: true }),
