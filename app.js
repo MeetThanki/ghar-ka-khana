@@ -1,6 +1,6 @@
-import { CATEGORIES, newDishId } from './data.js?v=202611292128';
-import { notifyUrl } from './firebase-config.js?v=202611292128';
-import { store } from './store.js?v=202611292128';
+import { CATEGORIES, newDishId } from './data.js?v=202611292138';
+import { notifyUrl } from './firebase-config.js?v=202611292138';
+import { store, orderKey } from './store.js?v=202611292138';
 
 /* ================= helpers ================= */
 const view = document.getElementById('view');
@@ -346,6 +346,54 @@ function notifyOthers(slot, order) {
   }).catch(() => {});
 }
 
+// Orders from the history plus the latest per meal (older versions only saved those).
+function allOrders() {
+  const out = {};
+  ['morning', 'dinner'].forEach(slot => {
+    const o = store.lastSent?.[slot];
+    if (o?.date && o.groups) out[orderKey(slot, o.date)] = o;
+  });
+  return Object.assign(out, store.orders || {});
+}
+const slotOfKey = key => (String(key).endsWith('_dinner') ? 'dinner' : 'morning');
+const SLOT_LABEL = { morning: 'Breakfast & Lunch', dinner: 'Dinner' };
+const SLOT_ICON = { morning: 'wb_twilight', dinner: 'bedtime' };
+const timeOf = iso => (iso ? new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) : '');
+const shortDate = d => d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+
+// One meal row for the Orders card / screen. interactive = offer "plan it" when not sent.
+function orderRowHtml(slot, date, interactive) {
+  const key = orderKey(slot, dayKey(date));
+  const o = allOrders()[key];
+  const head = `${ic(SLOT_ICON[slot])}<div class="grow"><div class="row-title">${SLOT_LABEL[slot].replace('&', '&amp;')}</div>`;
+  if (o) {
+    const items = (o.groups || []).map(g => g.items.map(i => i.en).join(', ')).filter(Boolean).join(' · ');
+    return `<a class="row orow" href="#/order/${key}">${ic(SLOT_ICON[slot])}<div class="grow">
+        <div class="otop"><span class="row-title">${SLOT_LABEL[slot].replace('&', '&amp;')}</span>
+          <span class="ostatus sent">${ic('check_circle', 'fill')}${esc(o.by || 'Sent')}${o.at ? ` · ${esc(timeOf(o.at))}` : ''}</span></div>
+        <div class="oitems">${esc(items)}</div></div>${ic('chevron_right')}</a>`;
+  }
+  if (date.getDay() === 0) return `<div class="row orow">${head}</div><span class="ostatus">Cook's day off</span></div>`;
+  const now = new Date();
+  const isToday = dayKey(date) === dayKey(now);
+  const passed = isToday && ((slot === 'morning' && now.getHours() >= 12) || (slot === 'dinner' && now.getHours() >= 23));
+  if (!interactive || passed) return `<div class="row orow">${head}</div><span class="ostatus">${passed ? 'No order' : 'Not sent'}</span></div>`;
+  return `<button class="row orow" data-act="plan-for" data-slot="${slot}" data-day="${isToday ? 'today' : 'tomorrow'}">${head}</div>
+      <span class="ostatus todo">Not sent yet</span>${ic('chevron_right')}</button>`;
+}
+
+function ordersCardHtml() {
+  const today = new Date();
+  const tomorrow = new Date(); tomorrow.setDate(today.getDate() + 1);
+  const day = (label, d) => `
+    <div class="oday">${label} · ${esc(shortDate(d))}</div>
+    ${orderRowHtml('morning', d, true)}
+    ${orderRowHtml('dinner', d, true)}`;
+  return `
+    <div class="label"><span class="l">Orders</span><a class="link" href="#/orders">See all${ic('chevron_right')}</a></div>
+    <div class="card orders">${day('Today', today)}${day('Tomorrow', tomorrow)}</div>`;
+}
+
 function dayLabel(key) {
   const today = new Date();
   const tomorrow = new Date(); tomorrow.setDate(today.getDate() + 1);
@@ -403,6 +451,7 @@ function render() {
       case 'review': viewReview(); showTabs = false; view.className = 'no-tabs'; break;
       case 'menu': viewMenu(); break;
       case 'order': viewOrder(r); view.className = 'no-bar'; break;
+      case 'orders': viewOrders(); view.className = 'no-bar'; break;
       case 'dish': viewDishForm(r); showTabs = false; view.className = 'no-bar'; break;
       case 'settings': viewSettings(); view.className = 'no-bar'; break;
       default: viewPlan();
@@ -410,7 +459,7 @@ function render() {
   }
 
   tabs.classList.toggle('hidden', !showTabs);
-  const tab = { review: 'plan', order: 'plan', dish: 'menu' }[r.name] || r.name;
+  const tab = { review: 'plan', order: 'plan', orders: 'plan', dish: 'menu' }[r.name] || r.name;
   tabs.querySelectorAll('a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
   window.scrollTo(0, sameRoute ? scrollY : 0);
 }
@@ -453,7 +502,10 @@ function viewPlan() {
       ${avatarHtml()}
     </header>
 
-    <div class="seg" style="margin-top:24px" role="tablist" aria-label="Meal">
+    ${ordersCardHtml()}
+
+    <div class="label"><span class="l">Plan a meal</span></div>
+    <div class="seg" role="tablist" aria-label="Meal">
       <button class="${isMorning ? 'on' : ''}" data-act="slot" data-v="morning" role="tab" aria-selected="${isMorning}">${ic('wb_twilight')}Breakfast &amp; Lunch</button>
       <button class="${!isMorning ? 'on' : ''}" data-act="slot" data-v="dinner" role="tab" aria-selected="${!isMorning}">${ic('bedtime')}Dinner</button>
     </div>
@@ -500,10 +552,11 @@ function viewPlan() {
 }
 
 function sentNoteHtml() {
-  const sent = store.lastSent?.[draft.slot];
-  if (!sent || sent.date !== dayKey(targetDate())) return '';
-  const time = sent.at ? new Date(sent.at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) : '';
-  return `<a class="sent-note" href="#/order/${draft.slot}">${ic('check_circle', 'fill')}<span class="grow">Sent to the cook${sent.by ? ` by ${esc(sent.by)}` : ''}${time ? ` at ${esc(time)}` : ''}</span>${ic('chevron_right')}</a>`;
+  const key = orderKey(draft.slot, dayKey(targetDate()));
+  const sent = allOrders()[key];
+  if (!sent) return '';
+  const time = timeOf(sent.at);
+  return `<a class="sent-note" href="#/order/${key}">${ic('check_circle', 'fill')}<span class="grow">Sent to the cook${sent.by ? ` by ${esc(sent.by)}` : ''}${time ? ` at ${esc(time)}` : ''}</span>${ic('chevron_right')}</a>`;
 }
 
 function renderSections() {
@@ -634,11 +687,15 @@ async function copyText(text) {
 
 /* ================= order sent (opened from a notification) ================= */
 function viewOrder(r) {
-  const slot = r.id === 'dinner' ? 'dinner' : 'morning';
-  const o = store.lastSent?.[slot];
+  // id is an order key (o20261130_dinner), or just morning/dinner = the latest one (old notification links)
+  const id = r.id || 'morning';
+  const legacy = id === 'morning' || id === 'dinner';
+  const slot = legacy ? id : slotOfKey(id);
+  const o = legacy ? store.lastSent?.[slot] : allOrders()[id];
+  const key = legacy ? (o?.date ? orderKey(slot, o.date) : '') : id;
   const nav = `
     <div class="nav">
-      <div class="side"><a class="nav-btn" href="#/plan" aria-label="Back">${ic('chevron_left')}</a></div>
+      <div class="side"><a class="nav-btn" href="${history.length > 1 ? 'javascript:history.back()' : '#/plan'}" aria-label="Back">${ic('chevron_left')}</a></div>
       <h2>Order sent</h2>
       <div class="side end"></div>
     </div>`;
@@ -649,6 +706,7 @@ function viewOrder(r) {
     return;
   }
   const when = dayLabel(o.date);
+  const upcoming = when === 'Today' || when === 'Tomorrow';
   const time = o.at ? new Date(o.at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) : '';
   const sentDay = o.at ? dayLabel(dayKey(new Date(o.at))) : '';
   view.innerHTML = `
@@ -675,8 +733,37 @@ function viewOrder(r) {
     <div class="label"><span class="l">Message sent to the cook</span><span class="r">In Hindi</span></div>
     <div class="chat"><div class="bubble">${previewHtml(o.message || '')}${time ? `<span class="time">${esc(time)}</span>` : ''}</div></div>
 
-    <button class="btn btn-ghost btn-block" style="margin-top:20px" data-act="reorder" data-slot="${slot}">${ic('edit')}Change this order</button>
-    <p class="small muted" style="text-align:center;margin-top:10px">Loads it into Plan so you can edit and send again.</p>`;
+    <button class="btn btn-ghost btn-block" style="margin-top:20px" data-act="reorder" data-key="${key}">${ic(upcoming ? 'edit' : 'replay')}${upcoming ? 'Change this order' : 'Order this again'}</button>
+    <p class="small muted" style="text-align:center;margin-top:10px">Loads it into Plan so you can edit and send${upcoming ? ' again' : ''}.</p>`;
+}
+
+/* ================= all orders, by day ================= */
+function viewOrders() {
+  const orders = allOrders();
+  const today = new Date();
+  const tomorrow = new Date(); tomorrow.setDate(today.getDate() + 1);
+  const keys = new Set([dayKey(tomorrow), dayKey(today)]);
+  Object.values(orders).forEach(o => o?.date && keys.add(o.date));
+  const toDate = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+  const days = [...keys].map(toDate).sort((a, b) => b - a);
+  const upcoming = d => dayKey(d) === dayKey(today) || dayKey(d) === dayKey(tomorrow);
+
+  view.innerHTML = `
+    <div class="nav">
+      <div class="side"><a class="nav-btn" href="#/plan" aria-label="Back">${ic('chevron_left')}</a></div>
+      <h2>Orders</h2>
+      <div class="side end"></div>
+    </div>
+    ${days.map(d => {
+      const label = dayLabel(dayKey(d));
+      const rows = ['morning', 'dinner']
+        .filter(slot => upcoming(d) || orders[orderKey(slot, dayKey(d))])
+        .map(slot => orderRowHtml(slot, d, upcoming(d))).join('');
+      return `
+        <div class="label"><span class="l">${esc(['Today', 'Tomorrow', 'Yesterday'].includes(label) ? `${label} · ${shortDate(d)}` : label)}</span></div>
+        <div class="card orders">${rows}</div>`;
+    }).join('')}
+    <p class="small muted" style="text-align:center;margin-top:20px">Orders from the last 30 days.</p>`;
 }
 
 /* ================= menu ================= */
@@ -1029,10 +1116,18 @@ document.addEventListener('click', async e => {
       toast('Opening WhatsApp…');
       break;
     }
-    case 'reorder': {
-      const o = store.lastSent?.[el.dataset.slot];
-      if (!o) break;
+    case 'plan-for':
       draft.slot = el.dataset.slot;
+      draft.day = el.dataset.day;
+      saveDraft();
+      if (parseRoute().name !== 'plan') go('#/plan');
+      render();
+      document.querySelector('.seg')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      break;
+    case 'reorder': {
+      const o = allOrders()[el.dataset.key];
+      if (!o) break;
+      draft.slot = slotOfKey(el.dataset.key);
       const lbl = dayLabel(o.date);
       if (lbl === 'Today' || lbl === 'Tomorrow') draft.day = lbl.toLowerCase();
       slotMeals(draft.slot).forEach(m => { draft.sel[m] = []; });

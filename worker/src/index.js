@@ -215,6 +215,9 @@ async function orderSent(request, env, origin) {
 
   const token = await gcpToken(env);
   await setField(env, token, 'kitchen/main', `lastSent.${slot}`, clean); // also saved here in case the phone went to WhatsApp first
+  const [y, m, d] = clean.date.split('-').map(Number);
+  const key = `o${y}${String(m).padStart(2, '0')}${String(d).padStart(2, '0')}_${slot}`;
+  if (y && m && d) await setField(env, token, 'kitchen/orders', key, clean); // day-by-day history
 
   const who = clean.by || 'Someone';
   const what = slot === 'morning'
@@ -224,7 +227,7 @@ async function orderSent(request, env, origin) {
   const sent = await notifyPhones(env, token, {
     title: `${who} sent ${what}`,
     body: `${body}${clean.people ? ` · ${clean.people} people` : ''}`,
-    url: `./#/order/${slot}`,
+    url: y && m && d ? `./#/order/${key}` : `./#/order/${slot}`,
     tag: `order-${slot}`,
   }, p => String(p.email || '').toLowerCase() === String(user.email).toLowerCase());
   return json({ ok: true, sent }, 200, origin);
