@@ -1,6 +1,6 @@
 // Menu + settings store. Local (this phone) by default; shared through Firebase when firebase-config.js is filled in.
-import { SEED_DISHES, DEFAULT_SETTINGS } from './data.js?v=202611292051';
-import { firebaseConfig } from './firebase-config.js?v=202611292051';
+import { SEED_DISHES, DEFAULT_SETTINGS } from './data.js?v=202611292054';
+import { firebaseConfig } from './firebase-config.js?v=202611292054';
 
 const LS_KEY = 'gkk-data-v1';
 const clone = v => JSON.parse(JSON.stringify(v));
@@ -36,7 +36,7 @@ export const store = {
       return;
     }
     try {
-      const { startCloud } = await import('./cloud.js?v=202611292051');
+      const { startCloud } = await import('./cloud.js?v=202611292054');
       this.cloud = startCloud(firebaseConfig, {
         onAuth: user => {
           this.user = user;
@@ -101,6 +101,8 @@ export const store = {
     this.emit('local');
     return this.persist('dishes');
   },
+
+  savePush(deviceId, data) { return this.cloud.savePush(deviceId, data); },
 
   signIn() { return this.cloud.signIn(); },
   signOut() { return this.cloud.signOut(); },

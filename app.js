@@ -1,5 +1,5 @@
-import { CATEGORIES, newDishId } from './data.js?v=202611292051';
-import { store } from './store.js?v=202611292051';
+import { CATEGORIES, newDishId } from './data.js?v=202611292054';
+import { store } from './store.js?v=202611292054';
 
 /* ================= helpers ================= */
 const view = document.getElementById('view');
@@ -109,6 +109,92 @@ function openInstallSheet() {
       <div style="height:8px"></div>
     </div>
     <div class="sheet-foot"><button class="btn btn-primary" style="flex:1" data-act="close-sheet">Got it</button></div>`);
+}
+
+/* ================= notifications ================= */
+const VAPID_PUBLIC_KEY = 'BI2nAn_XRdU7bq9obvol4SOqP74n3s6QMmaJMtZ-VmJp8CbDDvSprSE2q4oed7SuffBahAu6rdmaeq8e-trKXLs';
+const PUSH_ON_KEY = 'gkk-push-on';
+
+function deviceId() {
+  let id = localStorage.getItem('gkk-device');
+  if (!id) { id = `d${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`; localStorage.setItem('gkk-device', id); }
+  return id;
+}
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+
+// on | off | denied | needs-home | needs-sync | unsupported
+function notifState() {
+  if (!pushSupported()) return IS_IOS && !isStandalone() ? 'needs-home' : 'unsupported';
+  if (IS_IOS && !isStandalone()) return 'needs-home';
+  if (store.mode !== 'cloud') return 'needs-sync';
+  if (Notification.permission === 'denied') return 'denied';
+  return Notification.permission === 'granted' && localStorage.getItem(PUSH_ON_KEY) === '1' ? 'on' : 'off';
+}
+
+function b64ToBytes(b64) {
+  const pad = '='.repeat((4 - (b64.length % 4)) % 4);
+  const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(raw, c => c.charCodeAt(0));
+}
+
+async function enableNotifications() {
+  // Must be the first await after the tap: iPhone only asks from a direct tap.
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') { toast('Notifications not allowed', 'error'); render(); return; }
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = (await reg.pushManager.getSubscription())
+      || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(VAPID_PUBLIC_KEY) });
+    const me = currentMember();
+    await store.savePush(deviceId(), {
+      sub: JSON.parse(JSON.stringify(sub)),
+      name: me?.en || '',
+      email: store.user?.email || '',
+      device: IS_IOS ? 'iPhone' : IS_ANDROID ? 'Android' : 'Computer',
+      at: new Date().toISOString(),
+    });
+    localStorage.setItem(PUSH_ON_KEY, '1');
+    toast('Notifications on');
+  } catch (err) {
+    console.error(err);
+    toast('Could not turn on notifications', 'error');
+  }
+  render();
+}
+
+async function disableNotifications() {
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (sub) await sub.unsubscribe();
+    await store.savePush(deviceId(), null);
+  } catch (err) { console.error(err); }
+  localStorage.removeItem(PUSH_ON_KEY);
+  toast('Notifications off');
+  render();
+}
+
+function notifCardHtml() {
+  const st = notifState();
+  const sub = {
+    on: 'On for this phone.',
+    off: 'Get a notification on this phone.',
+    denied: 'Blocked. Allow them in your phone Settings → Notifications → Ghar Ka Khana.',
+    'needs-home': 'Add Ghar Ka Khana to your Home Screen first, then turn them on here.',
+    'needs-sync': 'Needs the shared menu (Firebase) to be set up.',
+    unsupported: "This browser can't show notifications.",
+  }[st];
+  const control = st === 'on' || st === 'off'
+    ? `<button class="switch" role="switch" aria-checked="${st === 'on'}" data-act="notif-toggle" aria-label="Notifications"></button>`
+    : st === 'needs-home' ? `<button class="link" data-act="install-how">How</button>` : '';
+  return `
+    <div class="label">Notifications</div>
+    <div class="card">
+      <div class="row switch-row">${ic('notifications')}
+        <div class="grow"><div class="row-title">Notifications</div><div class="row-sub">${sub}</div></div>
+        ${control}
+      </div>
+    </div>`;
 }
 
 /* ================= draft (this phone's current plan) ================= */
@@ -749,6 +835,8 @@ function viewSettings() {
       </div>
     </div>
 
+    ${notifCardHtml()}
+
     <div class="label">Menu &amp; data</div>
     <div class="card">
       <div class="row">${ic(local ? 'smartphone' : 'cloud_done')}
@@ -871,6 +959,11 @@ document.addEventListener('click', async e => {
       document.querySelector('.install')?.remove();
       break;
 
+    // notifications
+    case 'notif-toggle':
+      if (notifState() === 'on') disableNotifications(); else enableNotifications();
+      break;
+
     // settings
     case 'set-toggle': {
       const k = el.dataset.k;
@@ -938,6 +1031,8 @@ store.onChange(reason => {
   if (reason === 'data' && name === 'dish') return;
   render();
 });
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(err => console.error('SW', err));
 
 store.init().then(() => {
   if (store.ready && !autoPicked) { autoPicked = true; applyAutoPick(); }

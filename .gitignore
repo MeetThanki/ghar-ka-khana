@@ -4,3 +4,5 @@
 firestore.rules
 # Stitch design exports (reference only)
 design-reference/
+node_modules/
+.secrets/

@@ -4,7 +4,7 @@ import {
   getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut,
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import {
-  initializeFirestore, persistentLocalCache, doc, onSnapshot, setDoc, serverTimestamp,
+  initializeFirestore, persistentLocalCache, doc, onSnapshot, setDoc, serverTimestamp, deleteField,
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 export function startCloud(config, { onAuth, onData, onError }) {
@@ -38,5 +38,7 @@ export function startCloud(config, { onAuth, onData, onError }) {
     },
     signOut: () => signOut(auth),
     write: patch => setDoc(ref, { ...patch, updatedAt: serverTimestamp() }, { merge: true }),
+    // Notification addresses, one per phone, in kitchen/push (same access rules as the menu).
+    savePush: (deviceId, data) => setDoc(doc(db, 'kitchen', 'push'), { [deviceId]: data ?? deleteField() }, { merge: true }),
   };
 }
