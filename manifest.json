@@ -1,0 +1,13 @@
+{
+  "name": "Ghar Ka Khana",
+  "short_name": "Ghar Ka Khana",
+  "description": "Plan breakfast, lunch and dinner and send it to the cook on WhatsApp in Hindi.",
+  "start_url": "./#/plan",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#FAFAF7",
+  "theme_color": "#FAFAF7",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

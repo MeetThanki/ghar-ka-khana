@@ -1,0 +1,6 @@
+.DS_Store
+.firebase/
+# Kept local only: contains the family's sign-in emails. Deploy with: firebase deploy --only firestore:rules
+firestore.rules
+# Stitch design exports (reference only)
+design-reference/
