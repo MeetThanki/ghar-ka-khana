@@ -14,4 +14,4 @@ export const firebaseConfig = {
 
 // Cloudflare Worker that sends "order sent" notifications and the daily reminders (worker/ folder).
 // Empty = feature off.
-export const notifyUrl = '';
+export const notifyUrl = 'https://ghar-ka-khana.ghar-ka-khana-worker.workers.dev';

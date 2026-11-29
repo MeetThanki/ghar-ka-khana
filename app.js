@@ -1,6 +1,6 @@
-import { CATEGORIES, newDishId } from './data.js?v=202611292109';
-import { notifyUrl } from './firebase-config.js?v=202611292109';
-import { store } from './store.js?v=202611292109';
+import { CATEGORIES, newDishId } from './data.js?v=202611292128';
+import { notifyUrl } from './firebase-config.js?v=202611292128';
+import { store } from './store.js?v=202611292128';
 
 /* ================= helpers ================= */
 const view = document.getElementById('view');

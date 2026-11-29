@@ -109,12 +109,16 @@ async function gcpToken(env) {
 // Firebase ID token from the app: proves which brother is calling.
 async function verifyIdToken(idToken, env) {
   const [h, p, s] = (idToken || '').split('.');
-  if (!s) throw new Error('bad token');
-  const header = JSON.parse(dec.decode(b64u.dec(h)));
-  const payload = JSON.parse(dec.decode(b64u.dec(p)));
+  let header;
+  let payload;
+  try {
+    header = JSON.parse(dec.decode(b64u.dec(h)));
+    payload = JSON.parse(dec.decode(b64u.dec(p)));
+  } catch { throw new Error('not allowed'); }
+  if (!s) throw new Error('not allowed');
   const jwks = await (await fetch('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com', { cf: { cacheTtl: 3600 } })).json();
   const jwk = jwks.keys.find(k => k.kid === header.kid);
-  if (!jwk || header.alg !== 'RS256') throw new Error('unknown key');
+  if (!jwk || header.alg !== 'RS256') throw new Error('not allowed');
   const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
   const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64u.dec(s), enc.encode(`${h}.${p}`));
   const now = Math.floor(Date.now() / 1000);
@@ -164,11 +168,12 @@ const istParts = d => Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
 const istKey = d => { const p = istParts(d); return `${+p.year}-${+p.month}-${+p.day}`; };
 const istWeekday = d => istParts(d).weekday; // 'Sun' ...
 
-async function notifyPhones(env, token, message, exclude = () => false) {
+async function notifyPhones(env, token, message, exclude = () => false, dryRun = false) {
   const saved = (await getDoc(env, token, 'kitchen/push')) || {};
   let sent = 0;
   for (const [id, p] of Object.entries(saved)) {
     if (!p?.sub?.endpoint || exclude(p)) continue;
+    if (dryRun) { sent += 1; continue; }
     try {
       const status = await sendPush(p.sub, message, env);
       if (status === 404 || status === 410) await setField(env, token, 'kitchen/push', id, undefined); // phone unsubscribed
@@ -226,7 +231,7 @@ async function orderSent(request, env, origin) {
 }
 
 /* ---------- reminders ---------- */
-export async function remind(env, which, force = false) {
+export async function remind(env, which, force = false, dryRun = false) {
   const now = new Date();
   const mealDate = which === 'morning' ? new Date(now.getTime() + 24 * 3600 * 1000) : now;
   if (!force && istWeekday(mealDate) === 'Sun') return `skip: cook is off on Sunday`;
@@ -237,8 +242,8 @@ export async function remind(env, which, force = false) {
   const message = which === 'morning'
     ? { title: "Plan tomorrow's breakfast & lunch", body: 'Pick the dishes and send the order to the cook.', url: './#/plan?slot=morning&day=tomorrow', tag: 'remind-morning' }
     : { title: "What's for dinner tonight?", body: 'Pick dinner and send it to the cook.', url: './#/plan?slot=dinner&day=today', tag: 'remind-dinner' };
-  const n = await notifyPhones(env, token, message);
-  return `sent ${which} reminder to ${n} phone(s)`;
+  const n = await notifyPhones(env, token, message, () => false, dryRun);
+  return `${dryRun ? 'dry run: would send' : 'sent'} ${which} reminder to ${n} phone(s)`;
 }
 
 export default {
@@ -262,10 +267,10 @@ export default {
     }
     try {
       if (url.pathname === '/order-sent' && request.method === 'POST') return await orderSent(request, env, corsOrigin);
-      // Manual trigger for testing: /remind?which=dinner&key=REMIND_KEY[&force=1]
+      // Manual trigger for testing: /remind?which=dinner&key=REMIND_KEY[&force=1][&dry=1]
       if (url.pathname === '/remind' && env.REMIND_KEY && url.searchParams.get('key') === env.REMIND_KEY) {
         const which = url.searchParams.get('which') === 'morning' ? 'morning' : 'dinner';
-        return json({ result: await remind(env, which, url.searchParams.get('force') === '1') }, 200, corsOrigin);
+        return json({ result: await remind(env, which, url.searchParams.get('force') === '1', url.searchParams.get('dry') === '1') }, 200, corsOrigin);
       }
       return json({ ok: true, service: 'ghar-ka-khana notifier' }, url.pathname === '/' ? 200 : 404, corsOrigin);
     } catch (err) {
