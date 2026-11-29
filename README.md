@@ -76,3 +76,7 @@ GitHub repo and turn on GitHub Pages.
 
 Add a dish and set **Type → Non-veg**. It shows with a red dot. To add many at once, add them to `SEED_DISHES` in
 `data.js` with `veg: false`. Settings → Reset menu loads that list again, but it replaces the current menu.
+
+## Publishing an update
+
+Run `./bump-version.sh`, then commit and push. GitHub Pages lets phones cache files for 10 minutes, so updates show up within about 10 minutes of pushing.

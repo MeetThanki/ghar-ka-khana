@@ -1,5 +1,5 @@
-import { CATEGORIES, newDishId } from './data.js';
-import { store } from './store.js';
+import { CATEGORIES, newDishId } from './data.js?v=202611292051';
+import { store } from './store.js?v=202611292051';
 
 /* ================= helpers ================= */
 const view = document.getElementById('view');
