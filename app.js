@@ -1,6 +1,6 @@
-import { CATEGORIES, newDishId } from './data.js?v=202611292104';
-import { notifyUrl } from './firebase-config.js?v=202611292104';
-import { store } from './store.js?v=202611292104';
+import { CATEGORIES, newDishId } from './data.js?v=202611292109';
+import { notifyUrl } from './firebase-config.js?v=202611292109';
+import { store } from './store.js?v=202611292109';
 
 /* ================= helpers ================= */
 const view = document.getElementById('view');
@@ -197,6 +197,20 @@ function notifCardHtml() {
       </div>
     </div>`;
 }
+
+/* ================= theme ================= */
+const THEME_KEY = 'gkk-theme'; // system | light | dark (per phone)
+const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+const themePref = () => localStorage.getItem(THEME_KEY) || 'system';
+
+function applyTheme() {
+  const pref = themePref();
+  if (pref === 'system') document.documentElement.removeAttribute('data-theme');
+  else document.documentElement.setAttribute('data-theme', pref);
+  const dark = pref === 'dark' || (pref === 'system' && darkQuery.matches);
+  document.getElementById('theme-color')?.setAttribute('content', dark ? '#121211' : '#FAFAF7');
+}
+darkQuery.addEventListener('change', applyTheme);
 
 /* ================= draft (this phone's current plan) ================= */
 const DRAFT_KEY = 'gkk-draft-v1';
@@ -862,6 +876,7 @@ function renderSteps() {
       <button class="icon-btn" data-act="step-del" data-i="${i}" aria-label="Remove step" ${n === 1 && !s ? 'disabled' : ''}>${ic('delete')}</button>
     </div>`).join('');
   box.querySelectorAll('.step-ta').forEach(autosize);
+  document.fonts?.ready.then(() => box.querySelectorAll('.step-ta').forEach(autosize));
 }
 function autosize(ta) { ta.style.height = 'auto'; ta.style.height = `${ta.scrollHeight + 2}px`; }
 
@@ -930,6 +945,13 @@ function viewSettings() {
     ${local ? `
       <div class="label">This phone belongs to</div>
       <div class="pills">${(s.family || []).map((m, i) => `<button class="pill ${meRaw === String(i) ? 'on' : ''}" data-act="me" data-i="${i}">${esc(m.en || '—')}</button>`).join('')}</div>` : ''}
+
+    <div class="label">Appearance</div>
+    <div class="seg" role="radiogroup" aria-label="Appearance">
+      ${[['system', 'contrast', 'System'], ['light', 'light_mode', 'Light'], ['dark', 'dark_mode', 'Dark']].map(([v, icon, label]) => `
+        <button class="${themePref() === v ? 'on' : ''}" data-act="theme" data-v="${v}" role="radio" aria-checked="${themePref() === v}">${ic(icon)}${label}</button>`).join('')}
+    </div>
+    <div class="help">System follows your phone's light or dark setting.</div>
 
     <div class="label">Message</div>
     <div class="card">
@@ -1088,6 +1110,16 @@ document.addEventListener('click', async e => {
       document.querySelector('.install')?.remove();
       break;
 
+    // theme
+    case 'theme':
+      if (v === 'system') localStorage.removeItem(THEME_KEY); else localStorage.setItem(THEME_KEY, v);
+      applyTheme();
+      el.parentElement.querySelectorAll('button').forEach(b => {
+        b.classList.toggle('on', b === el);
+        b.setAttribute('aria-checked', String(b === el));
+      });
+      break;
+
     // notifications
     case 'notif-toggle':
       if (notifState() === 'on') disableNotifications(); else enableNotifications();
@@ -1161,6 +1193,7 @@ store.onChange(reason => {
   render();
 });
 
+applyTheme();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(err => console.error('SW', err));
 
 store.init().then(() => {
